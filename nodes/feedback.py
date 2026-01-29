@@ -1,0 +1,199 @@
+import json
+import re
+from states import InterviewState
+from langchain_ollama import ChatOllama
+from langchain_core.messages import SystemMessage
+
+# Унифицируем модель с остальными узлами
+LLM_MODEL = "qwen3:14b"
+llm = ChatOllama(
+    model=LLM_MODEL,
+    temperature=0.1,  # Снижаем температуру для стабильности
+    format="json"     # Используем JSON для структурированного ответа
+)
+
+# Файл для логов
+LOG_FILE = "interview_log.json"
+
+FEEDBACK_PROMPT = """Интервью завершено. Твоя задача — провести глубокий аудит диалога и составить обучающий артефакт.
+Верни ТОЛЬКО валидный JSON со следующей структурой (без markdown обертки, только чистый JSON):
+{{
+  "grade": "Junior / Middle / Senior (на основе качества ответов)",
+  "hiring_recommendation": "Strong Hire / Hire / No Hire",
+  "confidence_score": "0-100%",
+  "hard_skills": {{
+     "confirmed": ["Список навыков, которые кандидат подтвердил делом"],
+     "gaps": [
+        {{
+          "topic": "Название темы",
+          "correct_answer": "Краткий и технически верный ответ, который должен был дать кандидат"
+        }}
+     ]
+  }},
+  "soft_skills": {{
+     "clarity": "Оценка четкости речи",
+     "honesty": "Оценка честности (заметил ли ты попытки обмана или галлюцинации?)",
+     "engagement": "Задавал ли кандидат встречные вопросы и как взаимодействовал?",
+     "adaptability": "Как кандидат реагировал на усложнение вопросов?"
+  }},
+  "roadmap": ["3-4 конкретных шага для профессионального роста"]
+}}
+Важно: 
+- В 'gaps' обязательно включи разбор ситуации с 'Python 4.0', если она была в диалоге, пояснив, что это была ошибка.
+- Верни ТОЛЬКО валидный JSON, без дополнительного текста, без markdown обертки.
+"""
+
+
+def parse_feedback_json(response_text: str) -> dict:
+    """
+    Парсит JSON из ответа LLM, убирая markdown обертку если она есть.
+    Возвращает валидный словарь или None если парсинг не удался.
+    """
+    try:
+        # Пытаемся найти JSON в тексте (может быть обернут в markdown)
+        json_match = re.search(r'\{[\s\S]*\}', response_text)
+        if json_match:
+            json_str = json_match.group(0)
+            parsed = json.loads(json_str)
+            return parsed
+        else:
+            # Если JSON не найден, пытаемся распарсить весь текст
+            parsed = json.loads(response_text)
+            return parsed
+    except (json.JSONDecodeError, AttributeError) as e:
+        print(f"Warning: Failed to parse feedback JSON: {e}")
+        return None
+
+
+def create_fallback_feedback(state: InterviewState) -> dict:
+    """
+    Создает структурированный фидбэк на основе данных из состояния,
+    если парсинг ответа LLM не удался.
+    """
+    performance_scores = state.get("performance_scores", [])
+    hallucinations = state.get("hallucinations_detected", [])
+    covered_topics = state.get("covered_topics", [])
+    
+    # Вычисляем средний score
+    avg_score = sum(performance_scores) / len(performance_scores) if performance_scores else 3
+    
+    # Определяем grade на основе среднего score
+    if avg_score >= 4:
+        grade = "Senior"
+        hiring = "Strong Hire"
+    elif avg_score >= 3:
+        grade = "Middle"
+        hiring = "Hire"
+    else:
+        grade = "Junior"
+        hiring = "No Hire" if avg_score < 2.5 else "Hire"
+    
+    # Формируем gaps на основе галлюцинаций
+    gaps = []
+    if hallucinations:
+        for hallucination in hallucinations:
+            gaps.append({
+                "topic": "Техническая ошибка / Галлюцинация",
+                "correct_answer": f"Кандидат утверждал: '{hallucination}'. Это неверная информация. Необходимо проверить факты перед ответом."
+            })
+    
+    return {
+        "grade": grade,
+        "hiring_recommendation": hiring,
+        "confidence_score": f"{min(100, max(50, int(avg_score * 20)))}%",
+        "hard_skills": {
+            "confirmed": covered_topics if covered_topics else ["Базовые навыки"],
+            "gaps": gaps if gaps else [{"topic": "Требуется дополнительная оценка", "correct_answer": "Недостаточно данных для анализа"}]
+        },
+        "soft_skills": {
+            "clarity": "Требуется дополнительная оценка",
+            "honesty": "Высокая" if not hallucinations else "Обнаружены технические ошибки",
+            "engagement": "Требуется дополнительная оценка",
+            "adaptability": "Требуется дополнительная оценка"
+        },
+        "roadmap": [
+            "Улучшить технические знания в области разработки",
+            "Практиковаться в решении технических задач",
+            "Изучить best practices в выбранной области"
+        ]
+    }
+
+
+def validate_feedback_structure(feedback: dict) -> dict:
+    """
+    Валидирует и нормализует структуру фидбэка.
+    Заполняет отсутствующие поля значениями по умолчанию.
+    """
+    if not isinstance(feedback, dict):
+        return None
+    
+    # Обязательные поля верхнего уровня
+    validated = {
+        "grade": feedback.get("grade", "Junior"),
+        "hiring_recommendation": feedback.get("hiring_recommendation", "No Hire"),
+        "confidence_score": feedback.get("confidence_score", "50%"),
+        "hard_skills": feedback.get("hard_skills", {}),
+        "soft_skills": feedback.get("soft_skills", {}),
+        "roadmap": feedback.get("roadmap", [])
+    }
+    
+    # Валидация hard_skills
+    if not isinstance(validated["hard_skills"], dict):
+        validated["hard_skills"] = {}
+    validated["hard_skills"]["confirmed"] = validated["hard_skills"].get("confirmed", [])
+    validated["hard_skills"]["gaps"] = validated["hard_skills"].get("gaps", [])
+    
+    # Валидация soft_skills
+    if not isinstance(validated["soft_skills"], dict):
+        validated["soft_skills"] = {}
+    validated["soft_skills"]["clarity"] = validated["soft_skills"].get("clarity", "Не оценено")
+    validated["soft_skills"]["honesty"] = validated["soft_skills"].get("honesty", "Не оценено")
+    validated["soft_skills"]["engagement"] = validated["soft_skills"].get("engagement", "Не оценено")
+    validated["soft_skills"]["adaptability"] = validated["soft_skills"].get("adaptability", "Не оценено")
+    
+    # Валидация roadmap
+    if not isinstance(validated["roadmap"], list):
+        validated["roadmap"] = []
+    
+    return validated
+
+
+def feedback_node(state: InterviewState):
+    """Генерация финального отчета."""
+    messages = state['messages']
+    
+    # Добавляем запрос на фидбэк
+    try:
+        response = llm.invoke(messages + [SystemMessage(content=FEEDBACK_PROMPT)])
+        response_text = response.content
+    except Exception as e:
+        print(f"Error generating feedback: {e}")
+        response_text = ""
+    
+    # Парсим JSON из ответа
+    feedback_json = parse_feedback_json(response_text)
+    
+    # Если парсинг не удался, создаем fallback фидбэк
+    if feedback_json is None:
+        print("Warning: Failed to parse feedback from LLM. Using fallback feedback.")
+        feedback_json = create_fallback_feedback(state)
+    
+    # Валидируем структуру фидбэка
+    feedback_json = validate_feedback_structure(feedback_json)
+    
+    if feedback_json is None:
+        print("Error: Could not create valid feedback structure.")
+        feedback_json = create_fallback_feedback(state)
+    
+    # Сохраняем итоговый файл
+    final_json = {
+        "team_name": "Local_Ollama_Team",
+        "turns": state['session_log'],
+        "final_feedback": feedback_json  # Теперь всегда валидный dict
+    }
+    
+    with open(LOG_FILE, "w", encoding="utf-8") as f:
+        json.dump(final_json, f, ensure_ascii=False, indent=2)
+       
+    print(f"\n--- ИНТЕРВЬЮ ЗАВЕРШЕНО. ЛОГ СОХРАНЕН В {LOG_FILE} ---")
+    return {"is_finished": True}
