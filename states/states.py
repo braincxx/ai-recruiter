@@ -45,4 +45,7 @@ class InterviewState(TypedDict):
     position: str  # "Backend Developer", "Frontend Developer", etc.
     grade: str  # "Junior", "Middle", "Senior"
     experience: str  # "1 year", "3 years", "pet projects", etc.
+    
+    # Последний вопрос интервьюера (для правильного логирования)
+    last_agent_question: Optional[str]  # Сохраняем вопрос для логирования в следующем turn
   

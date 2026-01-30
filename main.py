@@ -81,7 +81,8 @@ def run_chat():
         "judge_evaluation": None,  # Оценка от Judge-агента
         "position": parsed_profile["position"],
         "grade": parsed_profile["grade"],
-        "experience": parsed_profile["experience"]
+        "experience": parsed_profile["experience"],
+        "last_agent_question": None  # Для правильного логирования
     }
     
     # Первое приветствие (триггерим систему с вводными как первым сообщением)

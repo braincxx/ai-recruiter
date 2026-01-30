@@ -96,4 +96,21 @@ def interviewer_node(state: InterviewState):
     conversation = [SystemMessage(content=system_instruction)] + messages
     
     response = llm.invoke(conversation)
-    return {"messages": [response], "turn_count": state["turn_count"] + 1}
+    
+    # Если это сообщение о завершении, не обновляем last_agent_question
+    # чтобы logger мог использовать предыдущий реальный вопрос
+    response_content = response.content
+    completion_phrases = ["завершаю", "сессию", "готовлю отчет", "понял вас"]
+    is_completion_message = any(phrase in response_content.lower() for phrase in completion_phrases)
+    
+    # Сохраняем сгенерированный вопрос для логирования в следующем turn
+    # Но если это сообщение о завершении, не обновляем last_agent_question
+    update_dict = {
+        "messages": [response], 
+        "turn_count": state["turn_count"] + 1
+    }
+    
+    if not is_completion_message:
+        update_dict["last_agent_question"] = response_content
+    
+    return update_dict

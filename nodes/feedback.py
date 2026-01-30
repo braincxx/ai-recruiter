@@ -15,7 +15,11 @@ llm = ChatOllama(
 # Файл для логов
 LOG_FILE = "interview_log.json"
 
-FEEDBACK_PROMPT = """Интервью завершено. Твоя задача — провести глубокий аудит диалога и составить обучающий артефакт.
+FEEDBACK_PROMPT_TEMPLATE = """Интервью завершено. Твоя задача — провести глубокий аудит диалога и составить обучающий артефакт.
+
+РАЗМЫШЛЕНИЯ АГЕНТОВ О ФИНАЛЬНОМ ФИДБЕКЕ:
+{internal_thoughts}
+
 Верни ТОЛЬКО валидный JSON со следующей структурой (без markdown обертки, только чистый JSON):
 {{
   "grade": "Junior / Middle / Senior (на основе качества ответов)",
@@ -40,6 +44,7 @@ FEEDBACK_PROMPT = """Интервью завершено. Твоя задача 
 }}
 Важно: 
 - Верни ТОЛЬКО валидный JSON, без дополнительного текста, без markdown обертки.
+- Используй размышления агентов выше для формирования фидбэка.
 """
 
 
@@ -193,12 +198,28 @@ def format_feedback_as_string(feedback: dict) -> str:
 
 
 def feedback_node(state: InterviewState):
-    """Генерация финального отчета."""
+    """Генерация финального отчета на основе internal_thoughts из последнего turn."""
     messages = state['messages']
+    
+    # Получаем internal_thoughts из последнего turn (они уже должны быть залогированы в logger_node)
+    internal_thoughts = ""
+    if state.get('session_log'):
+        last_turn = state['session_log'][-1]
+        internal_thoughts = last_turn.get('internal_thoughts', '')
+    
+    # Если thoughts не найдены, используем текущие thoughts из состояния
+    if not internal_thoughts:
+        internal_thoughts = state.get('current_thoughts', '')
+        if not internal_thoughts:
+            # Fallback на базовые thoughts
+            internal_thoughts = "[OBSERVER]: Анализ завершен. Подготовка финального фидбэка.\n[JUDGE]: Оценка завершена. Формирование вердикта.\n"
+    
+    # Формируем промпт с internal_thoughts
+    feedback_prompt = FEEDBACK_PROMPT_TEMPLATE.format(internal_thoughts=internal_thoughts)
     
     # Добавляем запрос на фидбэк
     try:
-        response = llm.invoke(messages + [SystemMessage(content=FEEDBACK_PROMPT)])
+        response = llm.invoke(messages + [SystemMessage(content=feedback_prompt)])
         response_text = response.content
     except Exception as e:
         print(f"Error generating feedback: {e}")
@@ -219,23 +240,18 @@ def feedback_node(state: InterviewState):
         print("Error: Could not create valid feedback structure.")
         feedback_json = create_fallback_feedback(state)
     
-    # Добавляем размышления о финальном фидбеке в последний turn (по TASK2.md)
-    if state['session_log']:
-        feedback_thoughts = state.get('current_thoughts', '')
-        if not feedback_thoughts:
-            # Если thoughts пустые, создаем базовые размышления о фидбеке
-            feedback_thoughts = "[OBSERVER]: Анализ завершен. Подготовка финального фидбэка.\n[JUDGE]: Оценка завершена. Формирование вердикта.\n"
-        state['session_log'][-1]['internal_thoughts'] = feedback_thoughts
+    # Форматируем фидбэк в строку
+    final_feedback_str = format_feedback_as_string(feedback_json)
     
     # Сохраняем итоговый файл
     final_json = {
         "participant_name": "Невров Денис Юрьевич",
         "turns": state['session_log'],
-        "final_feedback": format_feedback_as_string(feedback_json)  # Теперь всегда валидный dict
+        "final_feedback": final_feedback_str
     }
     
     with open(LOG_FILE, "w", encoding="utf-8") as f:
         json.dump(final_json, f, ensure_ascii=False, indent=2)
-    #final_feedback строка, да
+    
     print(f"\n--- ИНТЕРВЬЮ ЗАВЕРШЕНО. ЛОГ СОХРАНЕН В {LOG_FILE} ---")
     return {"is_finished": True}
