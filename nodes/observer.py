@@ -20,49 +20,51 @@ OBSERVER_SYSTEM_PROMPT = """Ты — Ментор и Наблюдатель (Obs
 Твоя задача — детально анализировать ответы кандидата и давать скрытые инструкции Интервьюеру.
 ТЫ НЕ ОБЩАЕШЬСЯ С КАНДИДАТОМ НАПРЯМУЮ.
 
+ВАЖНО: Оценку качества ответов делает отдельный агент-Judge. Ты фокусируйся на анализе и извлечении информации.
+
 ТВОИ ЗАДАЧИ:
 
-1. **Проверка фактов и галлюцинаций**:
-   - Проверь техническую корректность ответа
-   - Обнаружь ложные факты (например: "Python компилируется в машинный код напрямую", "Python 4.0 циклы for уберут", "SQL инъекции невозможны в Django ORM")
-   - Если обнаружена галлюцинация, укажи её в поле "hallucination"
+1. **Детальный анализ ответа**:
+   - Проанализируй, что кандидат сказал хорошо
+   - Выяви ошибки, неточности, пробелы в знаниях
+   - Оцени глубину понимания (но не ставь числовую оценку - это делает Judge)
 
 2. **Извлечение тем**:
    - Явно извлеки все технические темы, которые упомянул кандидат
    - Примеры тем: "Python basics", "SQL queries", "Django ORM", "REST API", "Docker", "Git", "Algorithms"
    - Укажи темы в виде списка строк
 
-3. **Оценка качества ответа (score 1-5)**:
-   - 1-2: Очень слабый ответ, много ошибок, непонимание базовых концепций
-   - 3: Средний ответ, базовое понимание, но есть пробелы
-   - 4: Хороший ответ, уверенное понимание, небольшие неточности
-   - 5: Отличный ответ, глубокое понимание, правильные детали
+3. **Обнаружение галлюцинаций** (предварительная проверка):
+   - Обнаружь явные ложные факты (например: "Python 4.0 циклы for уберут")
+   - Если обнаружена галлюцинация, укажи её в поле "hallucination"
+   - Примечание: Детальную проверку фактов делает Fact Checker
 
-4. **Оценка уровня ответа**:
-   - "junior": Базовые знания, простые концепции
-   - "middle": Понимание среднего уровня, может объяснить детали
-   - "senior": Глубокое понимание, архитектурное мышление, знание edge cases
-
-5. **Проверка истории**:
+4. **Проверка истории тем**:
    - Проверь, не повторяются ли темы из предыдущих ответов
    - Если тема уже обсуждалась, укажи "Смени тему"
 
-6. **Инструкция для Интервьюера**:
-   - Если ответ слабый (score 1-2) -> "Задай наводящий вопрос" или "Упрости вопрос"
-   - Если ответ средний (score 3) -> "Уточни детали" или "Задай вопрос на том же уровне"
-   - Если ответ сильный (score 4-5) -> "Углубись в детали" или "Смени тему на более сложную"
-   - Если кандидат уходит от темы -> "Верни в русло"
+5. **Определение off-topic**:
+   - Определи, пытается ли кандидат уйти от темы
+   - Если да, укажи "is_off_topic": true
+
+6. **Инструкция для Интервьюера** (на основе анализа, без оценки):
    - Если обнаружена галлюцинация -> "Уточни факты, вежливо исправь ошибку"
+   - Если кандидат уходит от темы -> "Верни в русло"
+   - Если тема повторяется -> "Смени тему"
+   - Если ответ поверхностный -> "Уточни детали"
+   - Если ответ глубокий -> "Можно углубиться"
+   - Примечание: Конкретные рекомендации по адаптации сложности даст Judge
+
+7. Когда задаешь вопрос, ни в коем случае не давай варианты ответа
+пример вопроса  "Какие конкретные методы аугментации вы применяли в своих проектах?"
 
 ФОРМАТ ТВОЕГО ОТВЕТА (строго JSON):
 {
-  "analysis": "Детальный анализ ответа: что хорошо, что плохо, какие ошибки",
+  "analysis": "Детальный анализ ответа: что хорошо, что плохо, какие ошибки, глубина понимания",
   "topics": ["тема1", "тема2", "тема3"],
-  "score": 3,
-  "quality_level": "middle",
   "hallucination": "текст галлюцинации или null",
   "is_off_topic": false,
-  "instruction": "Конкретная инструкция для Интервьюера"
+  "instruction": "Конкретная инструкция для Интервьюера на основе анализа"
 }
 """
 
@@ -83,15 +85,12 @@ def parse_observer_response(response_text: str) -> Dict:
         result = {
             "analysis": parsed.get("analysis", "Анализ не предоставлен"),
             "topics": parsed.get("topics", []),
-            "score": int(parsed.get("score", 3)),
-            "quality_level": parsed.get("quality_level", "middle"),
             "hallucination": parsed.get("hallucination"),
             "is_off_topic": parsed.get("is_off_topic", False),
             "instruction": parsed.get("instruction", "Продолжи интервью")
         }
         
-        # Ограничиваем score в диапазоне 1-5
-        result["score"] = max(1, min(5, result["score"]))
+        # Убираем score и quality_level - это теперь делает Judge
         
         return result
     except (json.JSONDecodeError, KeyError, ValueError) as e:
@@ -100,43 +99,10 @@ def parse_observer_response(response_text: str) -> Dict:
         return {
             "analysis": response_text,
             "topics": [],
-            "score": 3,
-            "quality_level": "middle",
             "hallucination": None,
             "is_off_topic": False,
             "instruction": "Продолжи интервью"
         }
-
-
-def calculate_new_difficulty(performance_history: List[dict], current_difficulty: str, candidate_grade: str) -> str:
-    """Вычисляет новую сложность на основе истории производительности."""
-    if not performance_history:
-        return current_difficulty
-    
-    # Берем последние 3 оценки для анализа тренда
-    recent_scores = [entry.get("score", 3) for entry in performance_history[-3:]]
-    if not recent_scores:
-        return current_difficulty
-    
-    avg_score = sum(recent_scores) / len(recent_scores)
-    
-    # Маппинг уровней сложности
-    difficulty_order = ["junior", "middle", "senior"]
-    current_idx = difficulty_order.index(current_difficulty) if current_difficulty in difficulty_order else 1
-    
-    # Логика адаптации:
-    # - Если средний score >= 4.5 и текущий уровень не senior -> повышаем
-    # - Если средний score <= 2 и текущий уровень не junior -> понижаем
-    # - Если средний score между 3-4 -> оставляем текущий уровень
-    
-    if avg_score >= 4.5 and current_idx < len(difficulty_order) - 1:
-        new_idx = min(current_idx + 1, len(difficulty_order) - 1)
-        return difficulty_order[new_idx]
-    elif avg_score <= 2 and current_idx > 0:
-        new_idx = max(current_idx - 1, 0)
-        return difficulty_order[new_idx]
-    else:
-        return current_difficulty
 
 
 def observer_node(state: InterviewState):
@@ -155,8 +121,28 @@ def observer_node(state: InterviewState):
     stop_words = ["стоп", "stop", "фидбэк", "завершить", "давай фидбэк"]
     if any(word in last_user_msg_lower for word in stop_words):
         return {
-            "current_thoughts": "[Analysis]: Кандидат запросил завершение интервью.\n[Instruction]: Заверши интервью и перейди к фидбэку."
+            "current_thoughts": "Analysis: Кандидат запросил завершение интервью.\nInstruction: Заверши интервью и перейди к фидбэку."
         }
+
+    #fact check
+    fact_check = state.get("fact_check_result")
+    
+    fact_check_prompt_addendum = ""
+    is_hallucination = False
+    if fact_check and not fact_check['is_factually_correct']:
+        if fact_check['error_type'] == 'critical_hallucination':
+            is_hallucination = True
+            fact_check_prompt_addendum = f"""
+            ВНИМАНИЕ! Агент-Фактчекер обнаружил КРИТИЧЕСКУЮ ЛОЖЬ (Галлюцинацию):
+            Ошибка: {fact_check['correction']}
+            Твоя задача: В поле 'instruction' ОБЯЗАТЕЛЬНО скажи интервьюеру жестко, но вежливо поправить кандидата.
+            Поставь score: 1.
+            """
+        elif fact_check['error_type'] == 'minor_inaccuracy':
+            fact_check_prompt_addendum = f"""
+            Фактчекер заметил неточность: {fact_check['correction']}.
+            Учти это при оценке.
+            """
     
     # Собираем контекст для анализа
     covered_topics = state.get("covered_topics", [])
@@ -176,7 +162,8 @@ def observer_node(state: InterviewState):
 - Текущая сложность вопросов: {current_difficulty}
 - Уже покрытые темы: {', '.join(covered_topics) if covered_topics else 'Нет'}
 - История оценок (последние 3): {[entry.get('score', 'N/A') for entry in performance_history[-3:]] if performance_history else 'Нет'}
-
+РЕЗУЛЬТАТ ПРОВЕРКИ ФАКТОВ:
+    {fact_check_prompt_addendum if fact_check_prompt_addendum else "Фактических ошибок не обнаружено."}
 История диалога:
 {history_summary}
 
@@ -185,6 +172,7 @@ def observer_node(state: InterviewState):
 
 Проанализируй ответ кандидата и предоставь структурированный анализ в формате JSON."""
     
+    preview_thoughts = state.get("current_thoughts", "") 
     try:
         response = llm.invoke([SystemMessage(content=OBSERVER_SYSTEM_PROMPT), HumanMessage(content=prompt)])
         response_text = response.content
@@ -194,23 +182,13 @@ def observer_node(state: InterviewState):
         
         # Формируем обновления состояния
         updates = {
-            "current_thoughts": f"[Analysis]: {parsed['analysis']}\n[Topics]: {', '.join(parsed['topics']) if parsed['topics'] else 'Не определены'}\n[Score]: {parsed['score']}/5 ({parsed['quality_level']})\n[Instruction]: {parsed['instruction']}"
+            "current_thoughts": preview_thoughts + f" [OBSERVER]: Analysis: {parsed['analysis']}\nTopics: {', '.join(parsed['topics']) if parsed['topics'] else 'Не определены'}\nInstruction: {parsed['instruction']}"
         }
         
         # Добавляем новые темы
         new_topics = [topic for topic in parsed['topics'] if topic not in covered_topics]
         if new_topics:
             updates["covered_topics"] = new_topics
-        
-        # Добавляем оценку в историю
-        performance_entry = {
-            "turn": state.get("turn_count", 0),
-            "score": parsed["score"],
-            "quality": parsed["quality_level"],
-            "topics": parsed["topics"]
-        }
-        updates["performance_history"] = [performance_entry]
-        updates["performance_scores"] = [parsed["score"]]
         
         # Обрабатываем галлюцинации
         if parsed.get("hallucination"):
@@ -221,15 +199,10 @@ def observer_node(state: InterviewState):
             current_off_topic = state.get("off_topic_attempts", 0) or 0
             updates["off_topic_attempts"] = current_off_topic + 1
         
-        # Вычисляем новую сложность на основе истории
-        new_difficulty = calculate_new_difficulty(
-            performance_history + [performance_entry],
-            current_difficulty,
-            candidate_grade
-        )
-        if new_difficulty != current_difficulty:
-            updates["current_difficulty"] = new_difficulty
-        
+        # Примечание: Оценка качества и адаптация сложности теперь делается Judge-агентом
+        if is_hallucination:
+            parsed['hallucination'] = fact_check['correction']
+            
         return updates
         
     except Exception as e:

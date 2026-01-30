@@ -20,9 +20,11 @@ def logger_node(state: InterviewState):
         "user_message": user_msg,
         "internal_thoughts": thoughts
     }
+   # state['current_thoughts'] = ""
     
     # Обновляем лог в состоянии (append)
     current_log = state.get('session_log', [])
     updated_log = current_log + [log_entry]
-    
-    return {"session_log": updated_log}
+
+    return {"session_log": updated_log,
+           "current_thoughts": ""}

@@ -39,7 +39,6 @@ FEEDBACK_PROMPT = """Интервью завершено. Твоя задача 
   "roadmap": ["3-4 конкретных шага для профессионального роста"]
 }}
 Важно: 
-- В 'gaps' обязательно включи разбор ситуации с 'Python 4.0', если она была в диалоге, пояснив, что это была ошибка.
 - Верни ТОЛЬКО валидный JSON, без дополнительного текста, без markdown обертки.
 """
 
@@ -157,6 +156,41 @@ def validate_feedback_structure(feedback: dict) -> dict:
     
     return validated
 
+def format_feedback_as_string(feedback: dict) -> str:
+    """
+    Форматирует фидбэк как строку в указанном структурированном формате.
+    """
+    output = "Вердикт\n"
+    output += f"Grade: {feedback['grade']}\n"
+    output += f"Hiring Recommendation: {feedback['hiring_recommendation']}\n"
+    output += f"Confidence Score: {feedback['confidence_score']}\n\n"
+    
+    output += "Анализ Hard Skills\n"
+    output += "✅ Confirmed Skills:\n"
+    for skill in feedback['hard_skills']['confirmed']:
+        output += f"- {skill}\n"
+    output += "\n❌ Knowledge Gaps:\n"
+    for gap in feedback['hard_skills']['gaps']:
+        output += f"- Topic: {gap['topic']}\n  Correct Answer: {gap['correct_answer']}\n"
+    output += "\n"
+    
+    output += "Анализ Soft Skills & Communication\n"
+    output += f"Clarity: {feedback['soft_skills']['clarity']}\n"
+    output += f"Honesty: {feedback['soft_skills']['honesty']}\n"
+    output += f"Engagement: {feedback['soft_skills']['engagement']}\n"
+    # Adaptability не в описанной структуре, но оставим если есть
+    if 'adaptability' in feedback['soft_skills']:
+        output += f"Adaptability: {feedback['soft_skills']['adaptability']}\n"
+    output += "\n"
+    
+    output += "Персональный Roadmap (Next Steps)\n"
+    for step in feedback['roadmap']:
+        output += f"- {step}\n"
+    
+    # Опционально: Ссылки (если добавлены в будущем, можно расширить)
+    
+    return output
+
 
 def feedback_node(state: InterviewState):
     """Генерация финального отчета."""
@@ -184,16 +218,16 @@ def feedback_node(state: InterviewState):
     if feedback_json is None:
         print("Error: Could not create valid feedback structure.")
         feedback_json = create_fallback_feedback(state)
-    
+    state['session_log'][-1]['internal_thoughts'] = ""
     # Сохраняем итоговый файл
     final_json = {
-        "team_name": "Local_Ollama_Team",
+        "participant_name": "Невров Денис Юрьевич",
         "turns": state['session_log'],
-        "final_feedback": feedback_json  # Теперь всегда валидный dict
+        "final_feedback": format_feedback_as_string(feedback_json)  # Теперь всегда валидный dict
     }
     
     with open(LOG_FILE, "w", encoding="utf-8") as f:
         json.dump(final_json, f, ensure_ascii=False, indent=2)
-       
+    #final_feedback строка, да
     print(f"\n--- ИНТЕРВЬЮ ЗАВЕРШЕНО. ЛОГ СОХРАНЕН В {LOG_FILE} ---")
     return {"is_finished": True}

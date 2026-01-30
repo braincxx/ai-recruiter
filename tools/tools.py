@@ -95,15 +95,76 @@ def parse_candidate_profile(profile_text: str) -> dict:
 
 
 def check_stop_condition(state: InterviewState):
+    """
+    Проверяет, хочет ли пользователь завершить интервью.
+    Сначала проверяет явные ключевые слова, затем использует LLM для сложных случаев.
+    """
     messages = state['messages']
     # Ищем последнее сообщение именно от человека
-    user_messages = [m for m in messages if isinstance(m, HumanMessage)]
+    user_messages = [m.content for m in messages if isinstance(m, HumanMessage)]
+    
     if not user_messages:
         return "wait_user"
     
-    last_user_msg = user_messages[-1].content.lower()
-    stop_words = ["стоп", "stop", "фидбэк", "завершить", "давай фидбэк"]
+    last_user_msg = user_messages[-1].lower()
     
-    if any(word in last_user_msg for word in stop_words) or state['turn_count'] >= 15:
+    # ПЕРВЫЙ ЭТАП: Проверка явных ключевых слов (быстрая проверка)
+    stop_words = ["стоп", "stop", "фидбэк", "завершить", "давай фидбэк", "заверши", "конец", "закончи"]
+    
+    # Проверяем, есть ли явные команды завершения
+    if any(word in last_user_msg for word in stop_words):
         return "feedback"
+    
+    # ВТОРОЙ ЭТАП: Если явных команд нет, используем LLM для сложных случаев
+    # Но только если сообщение короткое (длинные ответы - это точно не запрос на завершение)
+    if len(last_user_msg.split()) > 20:
+        # Длинные ответы - это точно не запрос на завершение
+        return "wait_user"
+    
+    class CheckFeedback(BaseModel):
+        is_wanna_end: bool = Field(
+            default=False,
+            description="Хочет ли пользователь завершить диалог. True ТОЛЬКО если явно просит завершить интервью, получить фидбэк или остановиться. False для всех остальных случаев, включая технические ответы, вопросы, развернутые объяснения."
+        )
+
+    LLM_MODEL = "qwen3:14b"
+    llm = ChatOllama(
+        model=LLM_MODEL,
+        temperature=0.1,
+    )
+    
+    # Используем structured output для парсинга
+    structured_llm = llm.with_structured_output(CheckFeedback)
+    
+    # Улучшенный промпт для более точного определения
+    parse_prompt = f"""Определи, хочет ли пользователь ЗАВЕРШИТЬ интервью по последнему сообщению.
+
+ВАЖНО: 
+- True ТОЛЬКО если пользователь ЯВНО просит завершить интервью, получить фидбэк, остановиться, закончить
+- False для всех остальных случаев: технические ответы, вопросы, развернутые объяснения, продолжение диалога
+
+Примеры True:
+- "Стоп", "Заверши интервью", "Давай фидбэк", "Хочу получить оценку"
+- "Остановись", "Закончи", "Достаточно"
+
+Примеры False:
+- Любые технические ответы на вопросы
+- Вопросы к интервьюеру
+- Развернутые объяснения
+- Продолжение диалога
+
+Последнее сообщение пользователя: "{user_messages[-1]}"
+
+Ответь True или False."""
+    
+    try:
+        # Вызываем LLM для парсинга
+        result = structured_llm.invoke(parse_prompt)
+        if result.is_wanna_end:
+            return "feedback"
+    except Exception as e:
+        # В случае ошибки - не завершаем интервью (безопаснее)
+        print(f"Warning: Error in check_stop_condition: {e}")
+        return "wait_user"
+    
     return "wait_user"

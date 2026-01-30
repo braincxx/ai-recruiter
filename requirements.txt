@@ -1,0 +1,8 @@
+langchain
+langchain-ollama
+langchain-text-splitters
+langgraph
+faiss-cpu
+PyPDF2
+pydantic
+numpy

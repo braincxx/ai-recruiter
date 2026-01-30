@@ -11,23 +11,30 @@ from pydantic import BaseModel, Field
 from states.states import InterviewState
 
 
-from nodes import observer_node, interviewer_node, logger_node, feedback_node
+from nodes import observer_node, interviewer_node, logger_node, feedback_node, fact_checker_node, judge_node
 
 from tools import check_stop_condition, parse_candidate_profile
 
 
 workflow = StateGraph(InterviewState)
 # Добавляем узлы
-workflow.add_node("observer", observer_node)
-workflow.add_node("interviewer", interviewer_node)
-workflow.add_node("logger", logger_node)
-workflow.add_node("feedback", feedback_node)
+workflow.add_node("fact_checker", fact_checker_node)  # Проверка фактов
+workflow.add_node("observer", observer_node)          # Анализ и извлечение тем
+workflow.add_node("judge", judge_node)                # Оценка качества ответов
+workflow.add_node("interviewer", interviewer_node)    # Диалог с кандидатом
+workflow.add_node("logger", logger_node)              # Логирование
+workflow.add_node("feedback", feedback_node)         # Финальный фидбэк
+
 # Строим связи
-# 1. Start -> Observer (анализирует ввод или старт)
-workflow.set_entry_point("observer")
-# 2. Observer -> Interviewer
-workflow.add_edge("observer", "interviewer")
-# 3. Interviewer -> Logger (записываем ход)
+# 1. Start -> Fact Checker (проверяет факты)
+workflow.set_entry_point("fact_checker")
+# 2. Fact Checker -> Observer (анализирует ответ)
+workflow.add_edge("fact_checker", "observer")
+# 3. Observer -> Judge (оценивает качество)
+workflow.add_edge("observer", "judge")
+# 4. Judge -> Interviewer (генерирует следующий вопрос)
+workflow.add_edge("judge", "interviewer")
+# 5. Interviewer -> Logger (записываем ход)
 workflow.add_edge("interviewer", "logger")
 # 4. Logger -> Conditional (или к юзеру, или финиш)
 workflow.add_conditional_edges(
@@ -71,6 +78,7 @@ def run_chat():
         "performance_scores": [],
         "hallucinations_detected": [],
         "off_topic_attempts": 0,
+        "judge_evaluation": None,  # Оценка от Judge-агента
         "position": parsed_profile["position"],
         "grade": parsed_profile["grade"],
         "experience": parsed_profile["experience"]
@@ -111,7 +119,14 @@ def run_chat():
         print(f"\n[Interviewer]: {bot_response}")
         
         # Логирование мыслей в консоль (для отладки, по ТЗ это должно быть скрыто, но нам интересно)
-        print(f"\033[90m[Hidden Thoughts]: {state['current_thoughts']}\033[0m")
+        #print(f"\033[90m[Hidden Thoughts]: {state['current_thoughts']}\033[0m")
+        if state.get("session_log"):
+            last_log_entry = state["session_log"][-1]
+            saved_thoughts = last_log_entry["internal_thoughts"]
+            print(f"\033[90m[Hidden Thoughts]: {saved_thoughts}\033[0m")
+        else:
+            # На случай первого запуска или ошибки
+            print(f"\033[90m[Hidden Thoughts]: {state.get('current_thoughts', '')}\033[0m")
 
 if __name__ == "__main__":
     run_chat()
