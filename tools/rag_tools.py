@@ -221,10 +221,14 @@ def search_knowledge_base(query: str, k: int = 5) -> List[Tuple[str, float, dict
     # Если индекс пуст, пытаемся создать его
     if vector_store.index.ntotal == 0:
         print("Vector store is empty. Attempting to index PDF files...")
-        index_pdf_files()
-        # Перезагружаем хранилище после индексации
-        from tools.vector_store import get_vector_store
-        vector_store = get_vector_store()
+        try:
+            index_pdf_files()
+            # Перезагружаем хранилище после индексации
+            vector_store = get_vector_store()
+        except Exception as e:
+            print(f"Warning: Failed to index PDF files: {e}")
+            # Возвращаем пустой результат, если индексация не удалась
+            return []
     
     # Выполняем поиск
     results = vector_store.search(query, k=k)

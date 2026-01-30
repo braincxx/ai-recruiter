@@ -218,7 +218,15 @@ def feedback_node(state: InterviewState):
     if feedback_json is None:
         print("Error: Could not create valid feedback structure.")
         feedback_json = create_fallback_feedback(state)
-    state['session_log'][-1]['internal_thoughts'] = ""
+    
+    # Добавляем размышления о финальном фидбеке в последний turn (по TASK2.md)
+    if state['session_log']:
+        feedback_thoughts = state.get('current_thoughts', '')
+        if not feedback_thoughts:
+            # Если thoughts пустые, создаем базовые размышления о фидбеке
+            feedback_thoughts = "[OBSERVER]: Анализ завершен. Подготовка финального фидбэка.\n[JUDGE]: Оценка завершена. Формирование вердикта.\n"
+        state['session_log'][-1]['internal_thoughts'] = feedback_thoughts
+    
     # Сохраняем итоговый файл
     final_json = {
         "participant_name": "Невров Денис Юрьевич",

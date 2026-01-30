@@ -169,7 +169,7 @@ def judge_node(state: InterviewState):
     
     # Если это самый первый ход и сообщений от юзера нет - пропускаем
     if len(messages) <= 1:
-        return {"current_thoughts": state.get("current_thoughts", "") + "\n[JUDGE]: Начало интервью. Оценка будет после первого ответа."}
+        return {"current_thoughts": state.get("current_thoughts", "") + "\n[JUDGE]: Начало интервью. Оценка будет после первого ответа.\n"}
     
     # Берем последнее сообщение кандидата
     last_user_msg = messages[-1].content
@@ -179,7 +179,7 @@ def judge_node(state: InterviewState):
     stop_words = ["стоп", "stop", "фидбэк", "завершить", "давай фидбэк"]
     if any(word in last_user_msg_lower for word in stop_words):
         return {
-            "current_thoughts": state.get("current_thoughts", "") + "\n[JUDGE]: Кандидат запросил завершение. Оценка завершена."
+            "current_thoughts": state.get("current_thoughts", "") + "\n[JUDGE]: Кандидат запросил завершение. Оценка завершена.\n"
         }
     
     # Получаем контекст для оценки
@@ -240,19 +240,20 @@ def judge_node(state: InterviewState):
         # Парсим структурированный ответ
         parsed = parse_judge_response(response_text)
         
-        # Формируем обновления состояния
-        judge_thoughts = f"\n[JUDGE]: Score: {parsed['score']}/5 ({parsed['quality_level']})\n"
-        judge_thoughts += f"Соответствие ожидаемому уровню: {parsed['expected_level_match']}\n"
-        judge_thoughts += f"Тренд: {parsed['progress_trend']}\n"
-        judge_thoughts += f"Рекомендация по адаптации: {parsed['adaptation_recommendation']}\n"
-        judge_thoughts += f"Обоснование: {parsed['justification']}\n"
+        # Формируем обновления состояния (одна строка для одного агента)
+        judge_parts = [f"Score: {parsed['score']}/5 ({parsed['quality_level']})"]
+        judge_parts.append(f"Соответствие ожидаемому уровню: {parsed['expected_level_match']}")
+        judge_parts.append(f"Тренд: {parsed['progress_trend']}")
+        judge_parts.append(f"Рекомендация по адаптации: {parsed['adaptation_recommendation']}")
+        judge_parts.append(f"Обоснование: {parsed['justification']}")
         if parsed.get('strengths'):
-            judge_thoughts += f"Сильные стороны: {', '.join(parsed['strengths'])}\n"
+            judge_parts.append(f"Сильные стороны: {', '.join(parsed['strengths'])}")
         if parsed.get('weaknesses'):
-            judge_thoughts += f"Слабые стороны: {', '.join(parsed['weaknesses'])}"
+            judge_parts.append(f"Слабые стороны: {', '.join(parsed['weaknesses'])}")
         
+        judge_thought = ". ".join(judge_parts)
         updates = {
-            "current_thoughts": previous_thoughts + judge_thoughts
+            "current_thoughts": previous_thoughts + f"\n[JUDGE]: {judge_thought}\n"
         }
         
         # Обновляем оценку в истории (если еще не обновлена Observer'ом)
@@ -294,8 +295,9 @@ def judge_node(state: InterviewState):
         )
         if new_difficulty != current_difficulty:
             updates["current_difficulty"] = new_difficulty
-            judge_thoughts += f"\nИзменение сложности: {current_difficulty} → {new_difficulty}"
-            updates["current_thoughts"] = previous_thoughts + judge_thoughts
+            # Обновляем мысли JUDGE с информацией об изменении сложности
+            judge_thought_with_difficulty = judge_thought + f". Изменение сложности: {current_difficulty} → {new_difficulty}"
+            updates["current_thoughts"] = previous_thoughts + f"\n[JUDGE]: {judge_thought_with_difficulty}\n"
         
         # Сохраняем оценку Judge в состоянии для использования Interviewer'ом
         updates["judge_evaluation"] = parsed
@@ -306,7 +308,7 @@ def judge_node(state: InterviewState):
         print(f"Error in judge_node: {e}")
         # Fallback на простую оценку
         return {
-            "current_thoughts": previous_thoughts + f"\n[JUDGE]: Ошибка оценки. Ответ кандидата: {last_user_msg[:100]}...",
+            "current_thoughts": previous_thoughts + f"\n[JUDGE]: Ошибка оценки. Ответ кандидата: {last_user_msg[:100]}...\n",
             "judge_evaluation": {
                 "score": 3,
                 "quality_level": "middle",

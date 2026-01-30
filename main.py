@@ -114,10 +114,6 @@ def run_chat():
         if state.get("is_finished"):
             break
         
-        # Вывод ответа агента (последнее сообщение в истории)
-        bot_response = state["messages"][-1].content
-        print(f"\n[Interviewer]: {bot_response}")
-        
         # Логирование мыслей в консоль (для отладки, по ТЗ это должно быть скрыто, но нам интересно)
         #print(f"\033[90m[Hidden Thoughts]: {state['current_thoughts']}\033[0m")
         if state.get("session_log"):
@@ -127,6 +123,12 @@ def run_chat():
         else:
             # На случай первого запуска или ошибки
             print(f"\033[90m[Hidden Thoughts]: {state.get('current_thoughts', '')}\033[0m")
+            
+        # Вывод ответа агента (последнее сообщение в истории)
+        bot_response = state["messages"][-1].content
+        print(f"\n[Interviewer]: {bot_response}")
+        
+        
 
 if __name__ == "__main__":
     run_chat()

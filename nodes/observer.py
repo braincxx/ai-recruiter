@@ -111,7 +111,7 @@ def observer_node(state: InterviewState):
     
     # Если это самый первый ход и сообщений от юзера нет - пропускаем
     if len(messages) <= 1:
-        return {"current_thoughts": "Начало интервью. Нужно познакомиться."}
+        return {"current_thoughts": "[OBSERVER]: Начало интервью. Нужно познакомиться.\n"}
     
     # Берем последнее сообщение кандидата
     last_user_msg = messages[-1].content
@@ -121,7 +121,7 @@ def observer_node(state: InterviewState):
     stop_words = ["стоп", "stop", "фидбэк", "завершить", "давай фидбэк"]
     if any(word in last_user_msg_lower for word in stop_words):
         return {
-            "current_thoughts": "Analysis: Кандидат запросил завершение интервью.\nInstruction: Заверши интервью и перейди к фидбэку."
+            "current_thoughts": state.get("current_thoughts", "") + "\n[OBSERVER]: Analysis: Кандидат запросил завершение интервью. Instruction: Заверши интервью и перейди к фидбэку.\n"
         }
 
     #fact check
@@ -180,9 +180,10 @@ def observer_node(state: InterviewState):
         # Парсим структурированный ответ
         parsed = parse_observer_response(response_text)
         
-        # Формируем обновления состояния
+        # Формируем обновления состояния (одна строка для одного агента)
+        observer_thought = f"Analysis: {parsed['analysis']}. Topics: {', '.join(parsed['topics']) if parsed['topics'] else 'Не определены'}. Instruction: {parsed['instruction']}"
         updates = {
-            "current_thoughts": preview_thoughts + f" [OBSERVER]: Analysis: {parsed['analysis']}\nTopics: {', '.join(parsed['topics']) if parsed['topics'] else 'Не определены'}\nInstruction: {parsed['instruction']}"
+            "current_thoughts": preview_thoughts + f"\n[OBSERVER]: {observer_thought}\n"
         }
         
         # Добавляем новые темы
@@ -209,5 +210,5 @@ def observer_node(state: InterviewState):
         print(f"Error in observer_node: {e}")
         # Fallback на простой анализ
         return {
-            "current_thoughts": f"Ошибка анализа. Ответ кандидата: {last_user_msg[:100]}..."
+            "current_thoughts": state.get("current_thoughts", "") + f"\n[OBSERVER]: Ошибка анализа. Ответ кандидата: {last_user_msg[:100]}...\n"
         }

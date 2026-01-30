@@ -155,13 +155,13 @@ def fact_checker_node(state: InterviewState):
                 data_with_rag = json.loads(response_with_rag.content)
                 result_model = FactCheckOutput(**data_with_rag)
                 
-                fc_thought = f"\n[Fact Checker]: Correct={result_model.is_factually_correct}, Error={result_model.error_type}, {result_model.error_description} Correction: {result_model.correction}. Confidence: {result_model.confidence} [RAG использован]"
+                fc_thought = f"\n[Fact Checker]: Correct={result_model.is_factually_correct}, Error={result_model.error_type}, {result_model.error_description} Correction: {result_model.correction}. Confidence: {result_model.confidence} [RAG использован]\n"
             except Exception as rag_error:
                 # Если RAG не сработал, используем исходный результат
                 print(f"Warning: RAG search failed: {rag_error}. Using initial fact check result.")
-                fc_thought = f"\n[Fact Checker]: Correct={result_model.is_factually_correct}, Error={result_model.error_type}, {result_model.error_description} Correction: {result_model.correction}. Confidence: {result_model.confidence} [RAG недоступен]"
+                fc_thought = f"\n[Fact Checker]: Correct={result_model.is_factually_correct}, Error={result_model.error_type}, {result_model.error_description} Correction: {result_model.correction}. Confidence: {result_model.confidence} [RAG недоступен]\n"
         else:
-            fc_thought = f"\n[Fact Checker]: Correct={result_model.is_factually_correct}, Error={result_model.error_type}, {result_model.error_description} Correction: {result_model.correction}. Confidence: {result_model.confidence}"
+            fc_thought = f"\n[Fact Checker]: Correct={result_model.is_factually_correct}, Error={result_model.error_type}, {result_model.error_description} Correction: {result_model.correction}. Confidence: {result_model.confidence}\n"
         
         hallucinations_detected = state.get("hallucinations_detected", [])
 
